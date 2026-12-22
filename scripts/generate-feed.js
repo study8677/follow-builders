@@ -120,6 +120,26 @@ export function parseRssFeed(xml) {
   return episodes;
 }
 
+// Selects up to `limit` most recent episodes regardless of RSS document order.
+// Dated episodes are ordered newest-first; undated episodes remain in their
+// original document order after all dated episodes.
+export function selectRecentEpisodes(episodes, limit = 3) {
+  return episodes
+    .map((episode, index) => {
+      const ts = episode.publishedAt ? Date.parse(episode.publishedAt) : NaN;
+      return { episode, index, ts };
+    })
+    .sort((a, b) => {
+      const aDated = !Number.isNaN(a.ts);
+      const bDated = !Number.isNaN(b.ts);
+      if (aDated && bDated && a.ts !== b.ts) return b.ts - a.ts;
+      if (aDated !== bDated) return aDated ? -1 : 1;
+      return a.index - b.index;
+    })
+    .slice(0, limit)
+    .map(({ episode }) => episode);
+}
+
 // -- YouTube Episode URL Lookup ----------------------------------------------
 // Podcast RSS feeds don't know about YouTube, so to get the exact YouTube
 // video URL for an episode we look up the channel's recent videos and match
@@ -418,7 +438,7 @@ async function fetchPodcastContent(podcasts, apiKey, state, errors) {
       );
 
       // Check the 3 most recent episodes, skip already-seen ones
-      for (const episode of episodes.slice(0, 3)) {
+      for (const episode of selectRecentEpisodes(episodes, 3)) {
         if (state.seenVideos[episode.guid]) {
           console.error(`    Skipping "${episode.title}" (already seen)`);
           continue;
