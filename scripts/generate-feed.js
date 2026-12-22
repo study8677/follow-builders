@@ -15,7 +15,8 @@
 
 import { readFile, writeFile } from "fs/promises";
 import { existsSync } from "fs";
-import { join } from "path";
+import { join, resolve } from "path";
+import { fileURLToPath } from "url";
 import { readEpisodeTitle } from "./lib/rss-title.js";
 
 // -- Constants ---------------------------------------------------------------
@@ -81,7 +82,7 @@ async function loadSources() {
 
 // Parses an RSS feed XML string and returns episode objects with
 // title, publishedAt, guid, and link. RSS feeds list newest first.
-function parseRssFeed(xml) {
+export function parseRssFeed(xml) {
   const episodes = [];
   // Match each <item> block in the RSS feed
   const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
@@ -97,11 +98,16 @@ function parseRssFeed(xml) {
       block.match(/<guid[^>]*>([\s\S]*?)<\/guid>/);
     const guid = guidMatch ? guidMatch[1].trim() : null;
 
-    // Extract publish date
+    // Extract publish date; skip episodes with an explicitly invalid date
     const pubDateMatch = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
-    const publishedAt = pubDateMatch
-      ? new Date(pubDateMatch[1].trim()).toISOString()
-      : null;
+    let publishedAt = null;
+    if (pubDateMatch) {
+      const parsed = new Date(pubDateMatch[1].trim());
+      if (Number.isNaN(parsed.getTime())) {
+        continue;
+      }
+      publishedAt = parsed.toISOString();
+    }
 
     // Extract episode link (for the feed output URL)
     const linkMatch = block.match(/<link>([\s\S]*?)<\/link>/);
@@ -1095,7 +1101,12 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error("Feed generation failed:", err.message);
-  process.exit(1);
-});
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  main().catch((err) => {
+    console.error("Feed generation failed:", err.message);
+    process.exit(1);
+  });
+}
