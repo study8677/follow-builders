@@ -863,7 +863,7 @@ function extractClaudeBlogArticleContent(html) {
 // For each blog source in the config, discovers new articles, deduplicates
 // against previously seen URLs, fetches full article content, and returns
 // the results for feed-blogs.json.
-async function fetchBlogContent(blogs, state, errors) {
+export async function fetchBlogContent(blogs, state, errors) {
   const results = [];
   const cutoff = new Date(Date.now() - BLOG_LOOKBACK_HOURS * 60 * 60 * 1000);
 
@@ -945,13 +945,20 @@ async function fetchBlogContent(blogs, state, errors) {
             continue;
           }
 
+          // Small delay between article fetches to be polite
+          await new Promise((r) => setTimeout(r, 500));
+
+          // Some indexes omit the publication date until we fetch the article.
+          const publishedAt = extracted.publishedAt || article.publishedAt || null;
+          if (publishedAt && new Date(publishedAt) < cutoff) continue;
+
           // Merge extracted data with what we already have from the index
           results.push({
             source: "blog",
             name: blog.name,
             title: extracted.title || article.title || "Untitled",
             url: article.url,
-            publishedAt: extracted.publishedAt || article.publishedAt || null,
+            publishedAt,
             author: extracted.author || "",
             description: article.description || "",
             content: extracted.content,
@@ -959,9 +966,6 @@ async function fetchBlogContent(blogs, state, errors) {
 
           // Mark as seen
           state.seenArticles[article.url] = Date.now();
-
-          // Small delay between article fetches to be polite
-          await new Promise((r) => setTimeout(r, 500));
         } catch (err) {
           errors.push(
             `Blog: Error fetching article ${article.url}: ${err.message}`,
