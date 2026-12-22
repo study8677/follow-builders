@@ -248,7 +248,7 @@ function parseYouTubePageData(html) {
 
 // Fetches recent videos for a YouTube channel/playlist URL. Tries the Atom
 // feed first, then scrapes the /videos page if the feed is unavailable.
-async function fetchYouTubeVideos(channelUrl) {
+export async function fetchYouTubeVideos(channelUrl) {
   const feedUrl = await getYouTubeFeedUrl(channelUrl);
   if (feedUrl) {
     try {
@@ -266,12 +266,18 @@ async function fetchYouTubeVideos(channelUrl) {
   }
 
   if (!channelUrl || !channelUrl.includes("youtube.com")) return [];
-  // Playlist URLs should not be mutated; channel URLs need /videos appended
-  // so we hit the uploads grid rather than the channel home/shorts page.
-  const videosPageUrl = channelUrl.includes("/playlist?")
-    ? channelUrl
-    : channelUrl.replace(/\/$/, "") + "/videos";
   try {
+    // Keep playlist and existing uploads URLs intact. Bare channels need the
+    // uploads path so the fallback fetches the grid instead of the home page.
+    let videosPageUrl = channelUrl;
+    if (!channelUrl.includes("/playlist?")) {
+      const url = new URL(channelUrl);
+      const pathname = url.pathname.replace(/\/$/, "");
+      if (!pathname.endsWith("/videos")) {
+        url.pathname = pathname + "/videos";
+        videosPageUrl = url.href;
+      }
+    }
     const res = await fetch(videosPageUrl, {
       headers: {
         "User-Agent": RSS_USER_AGENT,
