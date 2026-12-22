@@ -16,6 +16,7 @@
 import { readFile, writeFile } from "fs/promises";
 import { existsSync } from "fs";
 import { join } from "path";
+import { readEpisodeTitle } from "./lib/rss-title.js";
 
 // -- Constants ---------------------------------------------------------------
 
@@ -88,11 +89,7 @@ function parseRssFeed(xml) {
   while ((itemMatch = itemRegex.exec(xml)) !== null) {
     const block = itemMatch[1];
 
-    // Extract title (inside CDATA or plain text)
-    const titleMatch =
-      block.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>/) ||
-      block.match(/<title>([\s\S]*?)<\/title>/);
-    const title = titleMatch ? titleMatch[1].trim() : "Untitled";
+    const title = readEpisodeTitle(block);
 
     // Extract GUID (unique episode identifier), stripping CDATA wrapper if present
     const guidMatch =
