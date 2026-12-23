@@ -142,3 +142,18 @@ test("podcast selection still skips a returned provider error before a successfu
   assert.deepEqual(result.seen, ["First", "Second"]);
   assert.deepEqual(result.errors, ['Podcast: Transcript error for "First": HTTP 503: test unavailable']);
 });
+
+
+test("duplicate GUIDs do not consume the distinct episode cap", () => {
+  const episodes = [
+    { guid: "A", title: "Earlier A", publishedAt: "2026-12-20" },
+    { guid: "A", title: "Newest A", publishedAt: "2026-12-22" },
+    { guid: "B", title: "Same date B", publishedAt: "2026-12-20" },
+    { guid: "C", title: "Undated C", publishedAt: null },
+    { guid: "C", title: "Repeated undated C", publishedAt: null },
+  ];
+  assert.deepEqual(selectRecentEpisodes(episodes).map((episode) => episode.title),
+    ["Newest A", "Same date B", "Undated C"]);
+  assert.deepEqual(selectRecentEpisodes([episodes[0], episodes[1], episodes[2]]).map((episode) => episode.guid),
+    ["A", "B"]);
+});
