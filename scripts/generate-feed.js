@@ -124,6 +124,7 @@ export function parseRssFeed(xml) {
 // Dated episodes are ordered newest-first; undated episodes remain in their
 // original document order after all dated episodes.
 export function selectRecentEpisodes(episodes, limit = 3) {
+  const seen = new Set();
   return episodes
     .map((episode, index) => {
       const ts = episode.publishedAt ? Date.parse(episode.publishedAt) : NaN;
@@ -135,6 +136,12 @@ export function selectRecentEpisodes(episodes, limit = 3) {
       if (aDated && bDated && a.ts !== b.ts) return b.ts - a.ts;
       if (aDated !== bDated) return aDated ? -1 : 1;
       return a.index - b.index;
+    })
+    .filter(({ episode }) => {
+      if (!episode.guid) return true;
+      if (seen.has(episode.guid)) return false;
+      seen.add(episode.guid);
+      return true;
     })
     .slice(0, limit)
     .map(({ episode }) => episode);
