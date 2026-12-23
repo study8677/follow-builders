@@ -15,7 +15,7 @@ function decodeReference(original, reference) {
 }
 
 export function readEpisodeTitle(item) {
-  return readElementText(item, /<title>/, "</title>") ?? "Untitled";
+  return readElementText(item, /<title>/, "</title>")?.value ?? "Untitled";
 }
 
 export function readEpisodeGuid(item) {
@@ -35,7 +35,9 @@ function readElementText(item, opening, closing) {
   for (const token of text.matchAll(tokens)) {
     const [raw, cdata, reference] = token;
     value += text.slice(offset, token.index);
-    if (raw === closing) return value.trim();
+    if (raw === closing) {
+      return { value: value.trim(), raw: text.slice(0, token.index).trim() };
+    }
     value += cdata ?? (reference ? decodeReference(raw, reference) : raw);
     offset = token.index + raw.length;
   }

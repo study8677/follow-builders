@@ -82,7 +82,7 @@ async function loadSources() {
 
 // Parses an RSS feed XML string and returns episode objects with
 // title, publishedAt, guid, and link. RSS feeds list newest first.
-export function parseRssFeed(xml) {
+export function parseRssFeed(xml, legacyGuids) {
   const episodes = [];
   // Match each <item> block in the RSS feed
   const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
@@ -92,7 +92,8 @@ export function parseRssFeed(xml) {
 
     const title = readEpisodeTitle(block);
 
-    const guid = readEpisodeGuid(block);
+    const id = readEpisodeGuid(block);
+    const guid = id?.value;
 
     // Extract publish date; skip episodes with an explicitly invalid date
     const pubDateMatch = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
@@ -111,6 +112,10 @@ export function parseRssFeed(xml) {
 
     if (guid) {
       episodes.push({ title, guid, publishedAt, link });
+      // Older feeds stored ordinary GUIDs before decoding XML references.
+      if (legacyGuids && id.raw !== guid && !id.raw.includes("<![CDATA[")) {
+        legacyGuids.set(id.raw, guid);
+      }
     }
   }
   return episodes;
@@ -441,14 +446,22 @@ export async function fetchPodcastContent(podcasts, apiKey, state, errors) {
       }
 
       const rssXml = await rssRes.text();
-      const episodes = parseRssFeed(rssXml);
+      const legacyGuids = new Map();
+      const episodes = parseRssFeed(rssXml, legacyGuids);
+      // An exact ID (e.g. literal CDATA) takes priority over a legacy spelling.
+      // Resolve aliases before selection so equivalent duplicates share history.
+      for (const { guid } of episodes) legacyGuids.delete(guid);
+      const seenUnderLegacyGuid = new Set();
+      for (const [raw, guid] of legacyGuids) {
+        if (state.seenVideos[raw]) seenUnderLegacyGuid.add(guid);
+      }
       console.error(
         `  ${podcast.name}: found ${episodes.length} episodes in RSS feed`,
       );
 
       // Check the 3 most recent episodes, skip already-seen ones
       for (const episode of selectRecentEpisodes(episodes, 3)) {
-        if (state.seenVideos[episode.guid]) {
+        if (state.seenVideos[episode.guid] || seenUnderLegacyGuid.has(episode.guid)) {
           console.error(`    Skipping "${episode.title}" (already seen)`);
           continue;
         }

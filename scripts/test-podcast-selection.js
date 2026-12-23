@@ -54,7 +54,9 @@ test("selectRecentEpisodes places undated entries deterministically after dated 
   );
 });
 
-async function runPodcastSelection(t, responses) {
+async function runPodcastSelection(
+  t, responses, seenVideos = {}, ids = Object.keys(responses),
+) {
   const podcast = {
     name: "Example Podcast",
     rssUrl: "https://example.invalid/feed",
@@ -62,9 +64,8 @@ async function runPodcastSelection(t, responses) {
   };
   const transcriptUrl = "https://example.invalid/transcript";
   const requests = [];
-  const titles = Object.keys(responses);
-  const rss = titles
-    .map((title) => `<item><title>${title}</title><guid>${title}</guid></item>`)
+  const rss = ids
+    .map((id) => `<item><title>${id}</title><guid>${id}</guid></item>`)
     .join("");
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url === podcast.rssUrl) {
@@ -77,7 +78,7 @@ async function runPodcastSelection(t, responses) {
     return responses[guid](transcriptUrl);
   });
 
-  const state = { seenVideos: {} };
+  const state = { seenVideos };
   const errors = [];
   const selected = await fetchPodcastContent(
     [podcast], "test-key", state, errors,
@@ -156,4 +157,32 @@ test("duplicate GUIDs do not consume the distinct episode cap", () => {
     ["Newest A", "Same date B", "Undated C"]);
   assert.deepEqual(selectRecentEpisodes([episodes[0], episodes[1], episodes[2]]).map((episode) => episode.guid),
     ["A", "B"]);
+});
+
+test("a legacy encoded GUID still skips the episode before requesting transcripts", async (t) => {
+  const encoded = "episode?a=1&amp;b=2";
+  const result = await runPodcastSelection(t, { B: readyTranscript }, { [encoded]: 123 }, [
+    encoded, "<![CDATA[episode?a=1&b=2]]>", "B",
+  ]);
+  assert.deepEqual(result.requests, ["B"]);
+  assert.deepEqual(result.seen, [encoded, "B"]);
+  assert.deepEqual(result.errors, []);
+});
+
+test("a literal CDATA ID and an ordinary encoded GUID remain distinct in history", async (t) => {
+  const result = await runPodcastSelection(t, { "a&b": readyTranscript }, { "a&amp;b": 123 }, [
+    "<![CDATA[a&amp;b]]>", "a&amp;b",
+  ]);
+  assert.deepEqual(result.requests, ["a&b"]);
+  assert.deepEqual(result.seen, ["a&amp;b", "a&b"]);
+  assert.deepEqual(result.errors, []);
+});
+
+test("a numeric legacy spelling still counts when the CDATA equivalent sorts first", async (t) => {
+  const result = await runPodcastSelection(t, {}, { "a&#38;b": 123 }, [
+    "<![CDATA[a&b]]>", "a&#38;b",
+  ]);
+  assert.deepEqual(result.requests, []);
+  assert.deepEqual(result.selected, []);
+  assert.deepEqual(result.errors, []);
 });
