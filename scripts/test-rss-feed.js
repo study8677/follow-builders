@@ -1,7 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { parseRssFeed } from "./generate-feed.js";
+import { parseRssFeed, selectRecentEpisodes } from "./generate-feed.js";
+
+test("equivalent GUID references share one slot in the three-episode selection", () => {
+  const ids = ["a&amp;b", "<![CDATA[a&b]]>", "a&#38;b", "a&#x26;b", "B", "C"];
+  const feed = ids.map((id, i) =>
+    `<item><title>Episode ${i}</title><guid isPermaLink="false">${id}</guid></item>`
+  ).join("");
+  const selected = selectRecentEpisodes(parseRssFeed(feed));
+  assert.deepEqual(selected.map(({ guid }) => guid), ["a&b", "B", "C"]);
+  assert.equal(selected[0].title, "Episode 0");
+});
+
+test("GUIDs preserve literal CDATA and decode ordinary text only once", () => {
+  const episodes = parseRssFeed(`
+    <item><guid>a&amp;amp;b</guid></item>
+    <item><guid><![CDATA[a&amp;b]]></guid></item>
+    <item><guid>a&amp;<![CDATA[b&amp;c]]></guid></item>
+    <item><guid>a&amp;b</guid></item>
+  `);
+  assert.deepEqual(episodes.map(({ guid }) => guid), ["a&amp;b", "a&amp;b", "a&b&amp;c", "a&b"]);
+});
 
 test("parseRssFeed skips only episodes with explicitly invalid pubDate", () => {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>

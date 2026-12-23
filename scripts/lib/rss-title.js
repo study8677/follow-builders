@@ -15,22 +15,29 @@ function decodeReference(original, reference) {
 }
 
 export function readEpisodeTitle(item) {
-  const opening = "<title>";
-  const start = item.indexOf(opening);
-  if (start === -1) return "Untitled";
+  return readElementText(item, /<title>/, "</title>") ?? "Untitled";
+}
+
+export function readEpisodeGuid(item) {
+  return readElementText(item, /<guid(?:\s[^>]*)?>/, "</guid>");
+}
+
+function readElementText(item, opening, closing) {
+  const start = opening.exec(item);
+  if (!start) return null;
 
   // Consume each CDATA block as a single token, even if it contains </title>.
   // Replacement text is appended to the result, never scanned again.
-  const text = item.slice(start + opening.length);
-  const tokens = /<!\[CDATA\[([\s\S]*?)\]\]>|<\/title>|&(amp|lt|gt|apos|quot|#\d+|#x[\da-fA-F]+);/g;
-  let title = "";
+  const text = item.slice(start.index + start[0].length);
+  const tokens = /<!\[CDATA\[([\s\S]*?)\]\]>|<\/(?:title|guid)>|&(amp|lt|gt|apos|quot|#\d+|#x[\da-fA-F]+);/g;
+  let value = "";
   let offset = 0;
   for (const token of text.matchAll(tokens)) {
     const [raw, cdata, reference] = token;
-    title += text.slice(offset, token.index);
-    if (raw === "</title>") return title.trim();
-    title += cdata ?? decodeReference(raw, reference);
+    value += text.slice(offset, token.index);
+    if (raw === closing) return value.trim();
+    value += cdata ?? (reference ? decodeReference(raw, reference) : raw);
     offset = token.index + raw.length;
   }
-  return "Untitled";
+  return null;
 }

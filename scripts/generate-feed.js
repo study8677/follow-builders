@@ -17,7 +17,7 @@ import { readFile, writeFile } from "fs/promises";
 import { existsSync } from "fs";
 import { join, resolve } from "path";
 import { fileURLToPath } from "url";
-import { readEpisodeTitle } from "./lib/rss-title.js";
+import { readEpisodeGuid, readEpisodeTitle } from "./lib/rss-title.js";
 
 // -- Constants ---------------------------------------------------------------
 
@@ -92,11 +92,7 @@ export function parseRssFeed(xml) {
 
     const title = readEpisodeTitle(block);
 
-    // Extract GUID (unique episode identifier), stripping CDATA wrapper if present
-    const guidMatch =
-      block.match(/<guid[^>]*><!\[CDATA\[([\s\S]*?)\]\]><\/guid>/) ||
-      block.match(/<guid[^>]*>([\s\S]*?)<\/guid>/);
-    const guid = guidMatch ? guidMatch[1].trim() : null;
+    const guid = readEpisodeGuid(block);
 
     // Extract publish date; skip episodes with an explicitly invalid date
     const pubDateMatch = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
