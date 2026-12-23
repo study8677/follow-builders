@@ -403,7 +403,7 @@ async function fetchPod2txtTranscript(rssUrl, guid, apiKey) {
 // 1. Fetches the RSS feed to discover episodes
 // 2. Filters by lookback window and dedup
 // 3. Fetches transcript via pod2txt for the newest unseen episode
-async function fetchPodcastContent(podcasts, apiKey, state, errors) {
+export async function fetchPodcastContent(podcasts, apiKey, state, errors) {
   const cutoff = new Date(Date.now() - PODCAST_LOOKBACK_HOURS * 60 * 60 * 1000);
   const allCandidates = [];
 
@@ -485,11 +485,17 @@ async function fetchPodcastContent(podcasts, apiKey, state, errors) {
   for (const selected of withinWindow) {
     console.error(`    Fetching transcript for "${selected.title}"...`);
 
-    const result = await fetchPod2txtTranscript(
-      selected.podcast.rssUrl,
-      selected.guid,
-      apiKey,
-    );
+    let result;
+    try {
+      result = await fetchPod2txtTranscript(
+        selected.podcast.rssUrl,
+        selected.guid,
+        apiKey,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      result = { error: `Request failed: ${message}` };
+    }
 
     // Mark as seen regardless so we don't retry failed episodes daily
     state.seenVideos[selected.guid] = Date.now();

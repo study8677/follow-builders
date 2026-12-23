@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { selectRecentEpisodes } from "./generate-feed.js";
+import { fetchPodcastContent, selectRecentEpisodes } from "./generate-feed.js";
 
 test("selectRecentEpisodes sorts out-of-order dated episodes newest-first before applying the 3-item cap", () => {
   const episodes = [
@@ -52,4 +52,93 @@ test("selectRecentEpisodes places undated entries deterministically after dated 
     selectRecentEpisodes(episodes, 3).map((e) => e.guid),
     ["ep-10", "u-a", "u-b"],
   );
+});
+
+async function runPodcastSelection(t, responses) {
+  const podcast = {
+    name: "Example Podcast",
+    rssUrl: "https://example.invalid/feed",
+    url: "https://example.invalid/podcast",
+  };
+  const transcriptUrl = "https://example.invalid/transcript";
+  const requests = [];
+  const titles = Object.keys(responses);
+  const rss = titles
+    .map((title) => `<item><title>${title}</title><guid>${title}</guid></item>`)
+    .join("");
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === podcast.rssUrl) {
+      return new Response(`<rss><channel>${rss}</channel></rss>`);
+    }
+    if (url === transcriptUrl) return new Response("Example transcript");
+    assert.equal(url, "https://pod2txt.vercel.app/api/transcript");
+    const { guid } = JSON.parse(options.body);
+    requests.push(guid);
+    return responses[guid](transcriptUrl);
+  });
+
+  const state = { seenVideos: {} };
+  const errors = [];
+  const selected = await fetchPodcastContent(
+    [podcast], "test-key", state, errors,
+  );
+  return { selected, requests, seen: Object.keys(state.seenVideos), errors };
+}
+
+function rejectedRequest() {
+  throw new Error("test network failure");
+}
+
+function readyTranscript(url) {
+  return Response.json({ status: "ready", url });
+}
+
+function providerError() {
+  return new Response("test unavailable", { status: 503 });
+}
+
+test("podcast selection continues after a rejected transcript request and stops after success", async (t) => {
+  const result = await runPodcastSelection(t, {
+    First: rejectedRequest,
+    Second: readyTranscript,
+    Third: readyTranscript,
+  });
+  assert.deepEqual(
+    result.selected.map(({ guid, transcript }) => [guid, transcript]),
+    [["Second", "Example transcript"]],
+  );
+  assert.deepEqual(result.requests, ["First", "Second"]);
+  assert.deepEqual(result.seen, ["First", "Second"]);
+  assert.equal(result.errors.length, 1);
+  assert.match(
+    result.errors[0],
+    /Podcast: Transcript error for "First": .*test network failure/,
+  );
+});
+
+test("podcast selection records rejected requests and provider errors when all candidates fail", async (t) => {
+  const result = await runPodcastSelection(t, {
+    First: rejectedRequest,
+    Second: providerError,
+  });
+  assert.deepEqual(result.selected, []);
+  assert.deepEqual(result.requests, ["First", "Second"]);
+  assert.deepEqual(result.seen, ["First", "Second"]);
+  assert.equal(result.errors.length, 2);
+  assert.match(
+    result.errors[0],
+    /Podcast: Transcript error for "First": .*test network failure/,
+  );
+  assert.equal(result.errors[1], 'Podcast: Transcript error for "Second": HTTP 503: test unavailable');
+});
+
+test("podcast selection still skips a returned provider error before a successful candidate", async (t) => {
+  const result = await runPodcastSelection(t, {
+    First: providerError,
+    Second: readyTranscript,
+  });
+  assert.deepEqual(result.selected.map(({ guid }) => guid), ["Second"]);
+  assert.deepEqual(result.requests, ["First", "Second"]);
+  assert.deepEqual(result.seen, ["First", "Second"]);
+  assert.deepEqual(result.errors, ['Podcast: Transcript error for "First": HTTP 503: test unavailable']);
 });
