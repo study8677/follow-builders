@@ -335,8 +335,9 @@ function normalizeTitle(t) {
 }
 
 // Finds the YouTube video whose title best matches the podcast episode title.
-// Uses substring match first, then token overlap (>=50% of episode's content
-// words must appear in the video title). Returns null if no confident match.
+// Prefers exact normalized titles, then substring matches, then token overlap
+// (>=50% of episode's content words must appear in the video title).
+// Returns null if no confident match.
 async function findYouTubeEpisodeUrl(channelUrl, episodeTitle) {
   const videos = await fetchYouTubeVideos(channelUrl);
   if (videos.length === 0) return null;
@@ -345,12 +346,14 @@ async function findYouTubeEpisodeUrl(channelUrl, episodeTitle) {
   const needleTokens = new Set(needle.split(" ").filter((w) => w.length > 2));
   if (needleTokens.size === 0) return null;
 
+  let partialUrl = null;
   let bestUrl = null;
   let bestScore = 0;
   for (const v of videos) {
     const hay = normalizeTitle(v.title);
-    if (hay && (hay.includes(needle) || needle.includes(hay))) {
-      return v.url;
+    if (hay === needle) return v.url;
+    if (partialUrl === null && hay && (hay.includes(needle) || needle.includes(hay))) {
+      partialUrl = v.url;
     }
     const hayTokens = new Set(hay.split(" ").filter((w) => w.length > 2));
     let overlap = 0;
@@ -361,7 +364,7 @@ async function findYouTubeEpisodeUrl(channelUrl, episodeTitle) {
       bestUrl = v.url;
     }
   }
-  return bestScore >= 0.5 ? bestUrl : null;
+  return partialUrl ?? (bestScore >= 0.5 ? bestUrl : null);
 }
 
 // Fetches a transcript from pod2txt. The API is async: first request may
