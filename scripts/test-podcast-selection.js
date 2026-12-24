@@ -1,7 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { fetchPodcastContent, selectRecentEpisodes } from "./generate-feed.js";
+import { fetchPodcastContent, pruneState, selectRecentEpisodes } from "./generate-feed.js";
+
+test("pruning keeps podcast GUIDs through day 14 without extending tweet or article retention", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = Date.parse("2026-03-15T00:00:00Z");
+  const timestamps = {
+    day7: now - 7 * day,
+    justOver7: now - 7 * day - 1,
+    day8: now - 8 * day,
+    day14: now - 14 * day,
+    justOver14: now - 14 * day - 1,
+  };
+  const state = {
+    seenVideos: { ...timestamps },
+    seenTweets: { ...timestamps },
+    seenArticles: { ...timestamps },
+  };
+
+  pruneState(state, now);
+
+  assert.deepEqual(state.seenVideos, {
+    day7: timestamps.day7,
+    justOver7: timestamps.justOver7,
+    day8: timestamps.day8,
+    day14: timestamps.day14,
+  });
+  assert.deepEqual(state.seenTweets, { day7: timestamps.day7 });
+  assert.deepEqual(state.seenArticles, { day7: timestamps.day7 });
+});
 
 test("selectRecentEpisodes sorts out-of-order dated episodes newest-first before applying the 3-item cap", () => {
   const episodes = [
