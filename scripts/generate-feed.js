@@ -531,7 +531,7 @@ export async function fetchPodcastContent(podcasts, apiKey, state, errors) {
       continue;
     }
 
-    if (!result.transcript) {
+    if (!result.transcript?.trim()) {
       console.error(
         `    Empty transcript for "${selected.title}" — skipping to next candidate`,
       );
