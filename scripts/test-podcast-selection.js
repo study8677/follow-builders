@@ -83,7 +83,7 @@ test("selectRecentEpisodes places undated entries deterministically after dated 
 });
 
 async function runPodcastSelection(
-  t, responses, seenVideos = {}, ids = Object.keys(responses),
+  t, responses, seenVideos = {}, ids = Object.keys(responses), transcripts = {},
 ) {
   const podcast = {
     name: "Example Podcast",
@@ -99,7 +99,9 @@ async function runPodcastSelection(
     if (url === podcast.rssUrl) {
       return new Response(`<rss><channel>${rss}</channel></rss>`);
     }
-    if (url === transcriptUrl) return new Response("Example transcript");
+    if (url === transcriptUrl) {
+      return new Response(transcripts[requests.at(-1)] ?? "Example transcript");
+    }
     assert.equal(url, "https://pod2txt.vercel.app/api/transcript");
     const { guid } = JSON.parse(options.body);
     requests.push(guid);
@@ -212,5 +214,48 @@ test("a numeric legacy spelling still counts when the CDATA equivalent sorts fir
   ]);
   assert.deepEqual(result.requests, []);
   assert.deepEqual(result.selected, []);
+  assert.deepEqual(result.errors, []);
+});
+
+
+test("podcast selection skips whitespace-only transcripts and stops after usable content", async (t) => {
+  const result = await runPodcastSelection(t, {
+    First: readyTranscript,
+    Second: readyTranscript,
+    Third: readyTranscript,
+  }, {}, ["First", "Second", "Third"], { First: " \n\t ", Second: "Good transcript" });
+  assert.deepEqual(
+    result.selected.map(({ guid, transcript }) => [guid, transcript]),
+    [["Second", "Good transcript"]],
+  );
+  assert.deepEqual(result.requests, ["First", "Second"]);
+  assert.deepEqual(result.seen, ["First", "Second"]);
+  assert.deepEqual(result.errors, []);
+});
+
+test("podcast selection returns no episode when all transcripts are blank", async (t) => {
+  const result = await runPodcastSelection(t, {
+    First: readyTranscript,
+    Second: readyTranscript,
+    Third: readyTranscript,
+  }, {}, ["First", "Second", "Third"], { First: "", Second: "  ", Third: "\r\n\t" });
+  assert.deepEqual(result.selected, []);
+  assert.deepEqual(result.requests, ["First", "Second", "Third"]);
+  assert.deepEqual(result.seen, ["First", "Second", "Third"]);
+  assert.deepEqual(result.errors, []);
+});
+
+test("podcast selection preserves whitespace around usable transcript text", async (t) => {
+  const transcript = " \n Actual text \t ";
+  const result = await runPodcastSelection(t, {
+    First: readyTranscript,
+    Second: readyTranscript,
+  }, {}, ["First", "Second"], { First: transcript });
+  assert.deepEqual(
+    result.selected.map(({ guid, transcript }) => [guid, transcript]),
+    [["First", transcript]],
+  );
+  assert.deepEqual(result.requests, ["First"]);
+  assert.deepEqual(result.seen, ["First"]);
   assert.deepEqual(result.errors, []);
 });
